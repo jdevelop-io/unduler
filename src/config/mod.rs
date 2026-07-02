@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::Path;
 
 use serde::Deserialize;
@@ -22,10 +23,14 @@ pub struct ProjectConfig {
     pub tag_prefix: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
 pub struct ParserConfig {
-    #[serde(default = "default_parser_preset")]
-    pub preset: String,
+    #[serde(default)]
+    pub preset: Option<String>,
+    #[serde(default)]
+    pub bricks: Option<Vec<String>>,
+    #[serde(default)]
+    pub gitmoji: HashMap<String, GitmojiRule>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -53,9 +58,6 @@ pub struct GitmojiRule {
 fn default_tag_prefix() -> String {
     "v".to_string()
 }
-fn default_parser_preset() -> String {
-    "conventional-commits".to_string()
-}
 fn default_versioning_scheme() -> String {
     "semver".to_string()
 }
@@ -69,11 +71,6 @@ fn default_changelog_output() -> String {
 impl Default for ProjectConfig {
     fn default() -> Self {
         Self { tag_prefix: default_tag_prefix() }
-    }
-}
-impl Default for ParserConfig {
-    fn default() -> Self {
-        Self { preset: default_parser_preset() }
     }
 }
 impl Default for VersioningConfig {
@@ -109,7 +106,8 @@ mod tests {
         "#;
         let config: Config = toml::from_str(toml).unwrap();
         assert_eq!(config.project.tag_prefix, "release-");
-        assert_eq!(config.parser.preset, "conventional-commits");
+        assert!(config.parser.preset.is_none());
+        assert!(config.parser.bricks.is_none());
         assert_eq!(config.versioning.scheme, "semver");
         assert_eq!(config.changelog.template, "keep-a-changelog");
         assert_eq!(config.changelog.output, "CHANGELOG.md");

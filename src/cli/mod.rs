@@ -7,8 +7,7 @@ use crate::adapters::changelog::tera_renderer::TeraRenderer;
 use crate::adapters::git::executor::GitReleaseExecutor;
 use crate::adapters::git::source::GitCommitSource;
 use crate::adapters::git::workspace::GitWorkspaceProvider;
-use crate::adapters::parser::conventional::ConventionalBrick;
-use crate::adapters::parser::ComposedParser;
+use crate::adapters::parser::{resolve_bricks, ComposedParser};
 use crate::adapters::version::semver_scheme::SemverScheme;
 use crate::config::Config;
 use crate::core::planner::plan_release;
@@ -71,12 +70,6 @@ struct Pipeline {
 }
 
 fn build_pipeline(repo_path: &Path, config: &Config) -> Result<Pipeline> {
-    if config.parser.preset != "conventional-commits" {
-        bail!(
-            "unsupported parser preset '{}'; sub-project A supports 'conventional-commits'",
-            config.parser.preset
-        );
-    }
     if config.versioning.scheme != "semver" {
         bail!(
             "unsupported versioning scheme '{}'; sub-project A supports 'semver'",
@@ -94,7 +87,7 @@ fn build_pipeline(repo_path: &Path, config: &Config) -> Result<Pipeline> {
     Ok(Pipeline {
         workspace: Box::new(GitWorkspaceProvider::new(repo_path.to_path_buf(), prefix.clone())),
         source: Box::new(GitCommitSource::new(repo_path.to_path_buf(), prefix.clone())),
-        parser: Box::new(ComposedParser::new(vec![Box::new(ConventionalBrick::new())])),
+        parser: build_parser(config)?,
         scheme: Box::new(SemverScheme),
         renderer: Box::new(TeraRenderer::with_default_template()?),
         executor: GitReleaseExecutor::new(
@@ -103,6 +96,16 @@ fn build_pipeline(repo_path: &Path, config: &Config) -> Result<Pipeline> {
             repo_path.join(&config.changelog.output),
         ),
     })
+}
+
+/// Build the parser from the configuration by resolving preset or bricks.
+fn build_parser(config: &Config) -> Result<Box<dyn Parser>> {
+    let bricks = resolve_bricks(
+        config.parser.preset.as_deref(),
+        config.parser.bricks.as_deref(),
+        &config.parser.gitmoji,
+    )?;
+    Ok(Box::new(ComposedParser::new(bricks)))
 }
 
 /// Compute the single-package release plan.

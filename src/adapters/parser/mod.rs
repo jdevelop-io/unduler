@@ -1,9 +1,16 @@
 pub mod conventional;
 pub mod gitmoji;
 
+use std::collections::HashMap;
+
+use crate::config::GitmojiRule;
 use crate::domain::change::{BumpLevel, Change};
 use crate::domain::commit::Commit;
+use crate::domain::error::DomainError;
 use crate::domain::ports::Parser;
+
+use conventional::ConventionalBrick;
+use gitmoji::GitmojiBrick;
 
 /// Working state threaded through the brick pipeline.
 pub struct ParseContext<'a> {
@@ -90,10 +97,62 @@ impl Parser for ComposedParser {
     }
 }
 
+/// Resolve a preset name or an explicit brick list into an ordered list of
+/// bricks. Presets are pure aliases for brick lists. Setting both a preset and
+/// a brick list, or naming an unknown preset or brick, is a configuration error.
+pub fn resolve_bricks(
+    preset: Option<&str>,
+    bricks: Option<&[String]>,
+    gitmoji_overrides: &HashMap<String, GitmojiRule>,
+) -> Result<Vec<Box<dyn ParserBrick>>, DomainError> {
+    let names = match (preset, bricks) {
+        (Some(_), Some(_)) => {
+            return Err(DomainError::Config(
+                "set either parser.preset or parser.bricks, not both".to_string(),
+            ))
+        }
+        (Some(preset), None) => expand_preset(preset)?,
+        (None, Some(bricks)) => bricks.to_vec(),
+        (None, None) => expand_preset("conventional-commits")?,
+    };
+    names
+        .iter()
+        .map(|name| build_brick(name, gitmoji_overrides))
+        .collect()
+}
+
+fn expand_preset(preset: &str) -> Result<Vec<String>, DomainError> {
+    match preset {
+        "conventional-commits" => Ok(vec!["conventional-commits".to_string()]),
+        "gitmoji" => Ok(vec!["gitmoji".to_string()]),
+        "gitmoji-conventional" => {
+            Ok(vec!["gitmoji".to_string(), "conventional-commits".to_string()])
+        }
+        other => Err(DomainError::Config(format!(
+            "unknown parser preset '{other}'; valid presets are \
+             conventional-commits, gitmoji, gitmoji-conventional"
+        ))),
+    }
+}
+
+fn build_brick(
+    name: &str,
+    gitmoji_overrides: &HashMap<String, GitmojiRule>,
+) -> Result<Box<dyn ParserBrick>, DomainError> {
+    match name {
+        "conventional-commits" => Ok(Box::new(ConventionalBrick::new())),
+        "gitmoji" => Ok(Box::new(GitmojiBrick::with_overrides(gitmoji_overrides)?)),
+        other => Err(DomainError::Config(format!(
+            "unknown parser brick '{other}'; valid bricks are \
+             conventional-commits, gitmoji"
+        ))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::change::BumpLevel;
+    use crate::domain::change::{BumpLevel, Change};
     use crate::domain::commit::Commit;
     use crate::domain::ports::Parser;
 
@@ -144,5 +203,61 @@ mod tests {
         assert_eq!(change.bump, BumpLevel::Major);
         assert!(change.breaking, "breaking must not be cleared by a later brick");
         assert_eq!(change.kind, "feat", "structural fields follow last brick wins");
+    }
+
+    fn parse_first_line(bricks: Vec<Box<dyn ParserBrick>>, message: &str) -> Change {
+        ComposedParser::new(bricks).parse(&commit(message))
+    }
+
+    #[test]
+    fn default_resolution_is_conventional() {
+        let bricks = resolve_bricks(None, None, &HashMap::new()).unwrap();
+        let change = parse_first_line(bricks, "feat: add login");
+        assert_eq!(change.kind, "feat");
+        assert_eq!(change.bump, BumpLevel::Minor);
+    }
+
+    #[test]
+    fn gitmoji_conventional_preset_keeps_the_stronger_bump() {
+        let bricks =
+            resolve_bricks(Some("gitmoji-conventional"), None, &HashMap::new()).unwrap();
+        // 💥 says major, feat says minor: the release stays major.
+        let change = parse_first_line(bricks, "💥 feat: drop v1");
+        assert_eq!(change.kind, "feat");
+        assert!(change.breaking);
+        assert_eq!(change.bump, BumpLevel::Major);
+        assert_eq!(change.description, "drop v1");
+    }
+
+    #[test]
+    fn a_custom_brick_list_is_honoured() {
+        let list = vec!["gitmoji".to_string(), "conventional-commits".to_string()];
+        let bricks = resolve_bricks(None, Some(&list), &HashMap::new()).unwrap();
+        let change = parse_first_line(bricks, "✨ feat(auth): add login");
+        assert_eq!(change.kind, "feat");
+        assert_eq!(change.scope.as_deref(), Some("auth"));
+        assert_eq!(change.description, "add login");
+    }
+
+    #[test]
+    fn setting_both_preset_and_bricks_is_an_error() {
+        // `Vec<Box<dyn ParserBrick>>` is not `Debug`, so `unwrap_err()` cannot
+        // be used here; match on the `Result` directly instead.
+        let list = vec!["gitmoji".to_string()];
+        let result = resolve_bricks(Some("gitmoji"), Some(&list), &HashMap::new());
+        assert!(matches!(result, Err(crate::domain::error::DomainError::Config(_))));
+    }
+
+    #[test]
+    fn an_unknown_preset_is_an_error() {
+        let result = resolve_bricks(Some("nope"), None, &HashMap::new());
+        assert!(matches!(result, Err(crate::domain::error::DomainError::Config(_))));
+    }
+
+    #[test]
+    fn an_unknown_brick_name_is_an_error() {
+        let list = vec!["nope".to_string()];
+        let result = resolve_bricks(None, Some(&list), &HashMap::new());
+        assert!(matches!(result, Err(crate::domain::error::DomainError::Config(_))));
     }
 }
