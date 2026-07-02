@@ -115,6 +115,11 @@ pub fn resolve_bricks(
         (None, Some(bricks)) => bricks.to_vec(),
         (None, None) => expand_preset("conventional-commits")?,
     };
+    if names.is_empty() {
+        return Err(DomainError::Config(
+            "parser.bricks must not be empty".to_string(),
+        ));
+    }
     names
         .iter()
         .map(|name| build_brick(name, gitmoji_overrides))
@@ -259,5 +264,12 @@ mod tests {
         let list = vec!["nope".to_string()];
         let result = resolve_bricks(None, Some(&list), &HashMap::new());
         assert!(matches!(result, Err(crate::domain::error::DomainError::Config(_))));
+    }
+
+    #[test]
+    fn an_empty_brick_list_is_an_error() {
+        let list: Vec<String> = vec![];
+        let error = resolve_bricks(None, Some(&list), &HashMap::new());
+        assert!(matches!(error, Err(crate::domain::error::DomainError::Config(_))));
     }
 }

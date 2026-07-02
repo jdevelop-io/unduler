@@ -199,6 +199,8 @@ Resolution rules:
 - Neither set defaults to `conventional-commits`.
 - An unknown preset name or an unknown brick name is an error that lists the
   valid values.
+- An explicit empty list, `bricks = []`, is a configuration error: a parser
+  must have at least one brick.
 
 ### 4.3 Composition root wiring
 
@@ -241,6 +243,22 @@ Error handling is consistent with sub-project A:
 - Parsing a commit never fails, which is the Parser port invariant. An
   unrecognised commit stays a change of kind "other" with a `None` bump level and
   is retained for the changelog.
+
+### 5.1 Known limitations
+
+- A `BREAKING CHANGE:` footer is only honoured by the conventional brick when
+  its header matches. Under the pure `gitmoji` preset there is no conventional
+  brick, so a `BREAKING CHANGE:` footer is inert; signal a breaking change with
+  the `boom` emoji instead. This matches sub-project A's behaviour and is not a
+  regression.
+- Under the gitmoji presets, the gitmoji brick treats a leading run of
+  non-ASCII characters as an emoji token. A description that begins with a
+  non-ASCII word (for example an accented word) will have that leading run
+  stripped. Placing the usual space between the emoji and the text, which is
+  the normal convention, avoids this.
+- A gitmoji table override always sets a kind and derives the breaking flag
+  from a major bump. It cannot express "breaking without changing the kind"
+  the way the built-in `boom` entry does.
 
 ## 6. Testing strategy
 
