@@ -5,3 +5,4 @@
 //! computation, and `adapters` holds the infrastructure implementations.
 
 pub mod domain;
+pub mod core;
