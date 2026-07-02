@@ -1,5 +1,7 @@
+use crate::domain::change::BumpLevel;
 use crate::domain::error::DomainError;
 use crate::domain::ports::CalendarDate;
+use crate::domain::ports::{Clock, VersionScheme};
 
 /// The default calendar format used when none is configured.
 pub const DEFAULT_FORMAT: &str = "YYYY.0M.MICRO";
@@ -123,6 +125,50 @@ fn render_token(token: Token, date: CalendarDate) -> String {
     }
 }
 
+/// Calendar versioning: the next version is built from today's date plus an
+/// in-period counter. The bump level is irrelevant here; the planner has
+/// already decided there is something to release.
+pub struct CalVerScheme {
+    format: CalverFormat,
+    clock: Box<dyn Clock>,
+}
+
+impl CalVerScheme {
+    pub fn new(format: &str, clock: Box<dyn Clock>) -> Result<Self, DomainError> {
+        Ok(Self { format: CalverFormat::parse(format)?, clock })
+    }
+}
+
+impl VersionScheme for CalVerScheme {
+    fn next(&self, current: &str, _bump: BumpLevel) -> Result<String, DomainError> {
+        let date = self.clock.today()?;
+        let prefix = self.format.render_prefix(date);
+
+        if !self.format.has_micro() {
+            if prefix == current {
+                return Err(DomainError::Config(format!(
+                    "calver produced the same version '{prefix}'; add a MICRO token to the format"
+                )));
+            }
+            return Ok(prefix);
+        }
+
+        let micro = match current.strip_prefix(&prefix) {
+            Some(rest) => {
+                let previous: u64 = rest.parse().map_err(|_| {
+                    DomainError::InvalidVersion(
+                        current.to_string(),
+                        "calver micro counter is not an integer".to_string(),
+                    )
+                })?;
+                previous + 1
+            }
+            None => 0,
+        };
+        Ok(format!("{prefix}{micro}"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,5 +220,65 @@ mod tests {
     #[test]
     fn micro_must_be_the_last_token() {
         assert!(CalverFormat::parse("MICRO.YYYY").is_err());
+    }
+
+    use crate::domain::change::BumpLevel;
+    use crate::domain::error::DomainError;
+    use crate::domain::ports::{Clock, VersionScheme};
+
+    struct FixedClock(CalendarDate);
+    impl Clock for FixedClock {
+        fn today(&self) -> Result<CalendarDate, DomainError> {
+            Ok(self.0)
+        }
+    }
+
+    fn scheme(format: &str, date: CalendarDate) -> CalVerScheme {
+        CalVerScheme::new(format, Box::new(FixedClock(date))).unwrap()
+    }
+
+    #[test]
+    fn a_new_period_starts_the_counter_at_zero() {
+        let s = scheme("YYYY.0M.MICRO", jul2());
+        assert_eq!(s.next("2026.06.3", BumpLevel::None).unwrap(), "2026.07.0");
+    }
+
+    #[test]
+    fn the_same_period_increments_the_counter() {
+        let s = scheme("YYYY.0M.MICRO", jul2());
+        assert_eq!(s.next("2026.07.0", BumpLevel::Patch).unwrap(), "2026.07.1");
+        assert_eq!(s.next("2026.07.9", BumpLevel::Patch).unwrap(), "2026.07.10");
+    }
+
+    #[test]
+    fn semver_history_resets_the_counter() {
+        let s = scheme("YYYY.0M.MICRO", jul2());
+        assert_eq!(s.next("1.2.3", BumpLevel::Major).unwrap(), "2026.07.0");
+    }
+
+    #[test]
+    fn the_starter_version_resets_the_counter() {
+        let s = scheme("YYYY.0M.MICRO", jul2());
+        assert_eq!(s.next("0.0.0", BumpLevel::Minor).unwrap(), "2026.07.0");
+    }
+
+    #[test]
+    fn the_bump_level_does_not_change_the_result() {
+        let s = scheme("YYYY.0M.MICRO", jul2());
+        assert_eq!(s.next("2026.07.4", BumpLevel::Major).unwrap(), "2026.07.5");
+        assert_eq!(s.next("2026.07.4", BumpLevel::None).unwrap(), "2026.07.5");
+    }
+
+    #[test]
+    fn a_same_day_collision_without_micro_is_an_error() {
+        let s = scheme("YYYY.0M.0D", jul2());
+        assert_eq!(s.next("1.0.0", BumpLevel::Patch).unwrap(), "2026.07.02");
+        assert!(s.next("2026.07.02", BumpLevel::Patch).is_err());
+    }
+
+    #[test]
+    fn a_non_integer_counter_is_an_error() {
+        let s = scheme("YYYY.0M.MICRO", jul2());
+        assert!(s.next("2026.07.x", BumpLevel::Patch).is_err());
     }
 }
