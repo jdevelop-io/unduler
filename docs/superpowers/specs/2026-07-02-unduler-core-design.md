@@ -84,15 +84,15 @@ The full target pipeline, across all sub-projects, is:
     -> [VersionScheme] -> ReleasePlan -> [ChangelogRenderer] -> [ReleaseExecutor]
 ```
 
-| Port | Responsibility | Sub-project |
-| --- | --- | --- |
-| WorkspaceProvider | discover packages, current versions, dependency graph | C (a trivial single-package provider in A) |
-| CommitSource | list commits since the baseline, with changed paths | A |
-| Attribution | map a commit to the affected package or packages | C |
-| Parser | turn a Commit into a Change | A (single parser), B (composable) |
-| VersionScheme | apply a bump level to the current version to get the next version | A (semver), B (calver) |
-| ChangelogRenderer | render a ReleasePlan into text | A |
-| ReleaseExecutor | apply the plan: bump manifests, write changelog, commit, tag | A (git tag), later (GitHub, npm) |
+| Port              | Responsibility                                                    | Sub-project                                |
+|-------------------|-------------------------------------------------------------------|--------------------------------------------|
+| WorkspaceProvider | discover packages, current versions, dependency graph             | C (a trivial single-package provider in A) |
+| CommitSource      | list commits since the baseline, with changed paths               | A                                          |
+| Attribution       | map a commit to the affected package or packages                  | C                                          |
+| Parser            | turn a Commit into a Change                                       | A (single parser), B (composable)          |
+| VersionScheme     | apply a bump level to the current version to get the next version | A (semver), B (calver)                     |
+| ChangelogRenderer | render a ReleasePlan into text                                    | A                                          |
+| ReleaseExecutor   | apply the plan: bump manifests, write changelog, commit, tag      | A (git tag), later (GitHub, npm)           |
 
 Every port is an interface (a Rust trait). Adapters are concrete
 implementations. The composition root wires the selected adapters together from
@@ -114,7 +114,7 @@ In scope for A:
 - ChangelogRenderer: a Tera template with one default template.
 - ReleaseExecutor: bump the recorded version, write or update the changelog file,
   create a git commit and a git tag.
-- Command-line interface: `plan`, `release`, `changelog`, `init`.
+- Command-line interface: `preview`, `release`, `changelog`, `init`.
 - Configuration file: `unduler.toml`.
 
 Out of scope for A (see section 9): composable parsers, gitmoji, calver, the Rhai
@@ -129,10 +129,7 @@ for sub-project A:
 
 ```toml
 [project]
-# where the current version is read from and written to.
-# For A this is a simple version file or the tag history.
-version_source = "git-tag"   # or "file"
-version_file = "VERSION"      # used when version_source = "file"
+# the current version is read from, and written as, a git tag.
 tag_prefix = "v"
 
 [parser]
@@ -142,15 +139,15 @@ preset = "conventional-commits"
 scheme = "semver"
 
 [changelog]
-template = "default"         # or a path to a custom Tera template
+template = "keep-a-changelog"   # a built-in name, or a path to a custom Tera template
 output = "CHANGELOG.md"
 ```
 
-Reading the current version has two supported strategies in A. The git-tag
-strategy reads the most recent tag matching the prefix. The file strategy reads
-a plain version file. The chosen strategy also defines the release baseline: the
-set of commits considered is the commits since the tag that corresponds to the
-current version.
+In sub-project A the current version is read exclusively from git tags: the most
+recent tag matching the prefix. This tag also defines the release baseline, since
+the set of commits considered is the commits since that tag. A version file
+strategy is intentionally not part of A; it can be added later without changing
+the port, because the version source sits behind the WorkspaceProvider.
 
 ### 5.2 CommitSource (git adapter)
 
@@ -202,8 +199,11 @@ no-op that exits cleanly.
 ### 5.6 ChangelogRenderer (Tera)
 
 Renders the ReleasePlan into text with a Tera template. The default template
-groups Changes by kind, lists them with scope and description, and highlights
-breaking changes. A custom template path can be supplied through the
+follows the Keep a Changelog format (keepachangelog.com): a section per released
+version, with entries grouped under the standard headings Added, Changed,
+Deprecated, Removed, Fixed and Security, and breaking changes highlighted. The
+Conventional Commits kinds are mapped to these headings (for example feat maps to
+Added, fix maps to Fixed). A custom Tera template path can be supplied through the
 configuration. The renderer produces the changelog section for the new version;
 the executor is responsible for prepending it to the existing changelog file.
 
@@ -211,20 +211,18 @@ the executor is responsible for prepending it to the existing changelog file.
 
 Applies a ReleasePlan:
 
-1. write the next version to the configured version source (a version file when
-   the file strategy is used; nothing to write for the git-tag strategy beyond
-   the tag itself),
-2. prepend the rendered changelog section to the changelog file,
-3. create a git commit containing these changes,
-4. create a git tag for the new version using the configured prefix.
+1. prepend the rendered changelog section to the changelog file,
+2. create a git commit containing the changelog change,
+3. create a git tag for the new version using the configured prefix; this tag is
+   the recorded version, so there is no separate version file to write in A.
 
 Every step is skipped when `--dry-run` is set. The executor never pushes to a
 remote in sub-project A.
 
 ### 5.8 Command-line interface
 
-- `unduler plan`: compute and print the ReleasePlan, including the next version
-  per package and a preview of the changelog. Read-only by nature.
+- `unduler preview`: compute and print the ReleasePlan, including the next
+  version and a preview of the changelog. Read-only by nature.
 - `unduler release`: execute the plan. Flags: `--dry-run` (compute and print the
   actions without applying them), `--no-git` (write files but do not commit or
   tag).
@@ -254,7 +252,7 @@ interface.
 - The git adapters (CommitSource and ReleaseExecutor) have a small number of
   integration tests that run against a temporary git repository created in a
   test fixture.
-- A single end-to-end test exercises `plan` and `release` on a temporary
+- A single end-to-end test exercises `preview` and `release` on a temporary
   repository and asserts the resulting tag and changelog.
 
 ## 8. Rust module layout (initial)
@@ -286,11 +284,13 @@ further sub-projects, each with its own specification, plan and implementation:
   plans, and configurable dependency propagation (independent by default, with
   optional linked or fixed grouping and internal dependency bumping).
 
-## 10. Open questions
+## 10. Resolved decisions
 
-- Version source for A: is a git-tag-only strategy enough for the first slice, or
-  is a version file required from the start? The design supports both; the
-  default can be revisited.
-- Default changelog template: which exact grouping and headings should the
-  default Tera template use?
-- Command naming: `plan` versus an alternative such as `preview` or `version`.
+- Version source for A: git tags only. A version file strategy is deferred and
+  can be added later behind the WorkspaceProvider without breaking the port.
+- Default changelog template: the Keep a Changelog format
+  (keepachangelog.com), with Conventional Commits kinds mapped to its standard
+  headings.
+- Read-only command name: `preview`. It is the clearest for the broadest
+  audience, carries no jargon, and does not collide with the `--version` flag the
+  way a `version` command would.
