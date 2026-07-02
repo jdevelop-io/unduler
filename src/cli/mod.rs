@@ -7,7 +7,8 @@ use crate::adapters::changelog::tera_renderer::TeraRenderer;
 use crate::adapters::git::executor::GitReleaseExecutor;
 use crate::adapters::git::source::GitCommitSource;
 use crate::adapters::git::workspace::GitWorkspaceProvider;
-use crate::adapters::parser::conventional::ConventionalCommitsParser;
+use crate::adapters::parser::conventional::ConventionalBrick;
+use crate::adapters::parser::ComposedParser;
 use crate::adapters::version::semver_scheme::SemverScheme;
 use crate::config::Config;
 use crate::core::planner::plan_release;
@@ -93,7 +94,7 @@ fn build_pipeline(repo_path: &Path, config: &Config) -> Result<Pipeline> {
     Ok(Pipeline {
         workspace: Box::new(GitWorkspaceProvider::new(repo_path.to_path_buf(), prefix.clone())),
         source: Box::new(GitCommitSource::new(repo_path.to_path_buf(), prefix.clone())),
-        parser: Box::new(ConventionalCommitsParser::new()),
+        parser: Box::new(ComposedParser::new(vec![Box::new(ConventionalBrick::new())])),
         scheme: Box::new(SemverScheme),
         renderer: Box::new(TeraRenderer::with_default_template()?),
         executor: GitReleaseExecutor::new(
