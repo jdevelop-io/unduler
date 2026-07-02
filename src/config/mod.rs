@@ -4,7 +4,7 @@ use serde::Deserialize;
 
 use crate::domain::error::DomainError;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
 pub struct Config {
     #[serde(default)]
     pub project: ProjectConfig,
@@ -81,17 +81,6 @@ impl Default for ChangelogConfig {
         }
     }
 }
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            project: ProjectConfig::default(),
-            parser: ParserConfig::default(),
-            versioning: VersioningConfig::default(),
-            changelog: ChangelogConfig::default(),
-        }
-    }
-}
-
 impl Config {
     /// Read and parse an `unduler.toml` file.
     pub fn load(path: &Path) -> Result<Config, DomainError> {
