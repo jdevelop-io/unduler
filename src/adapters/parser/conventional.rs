@@ -1,15 +1,15 @@
 use regex::Regex;
 
-use crate::domain::change::{BumpLevel, Change};
-use crate::domain::commit::Commit;
-use crate::domain::ports::Parser;
+use crate::domain::change::BumpLevel;
+
+use super::{ParseContext, ParserBrick};
 
 /// Parses messages that follow the Conventional Commits specification.
-pub struct ConventionalCommitsParser {
+pub struct ConventionalBrick {
     header: Regex,
 }
 
-impl ConventionalCommitsParser {
+impl ConventionalBrick {
     pub fn new() -> Self {
         // type, optional (scope), optional !, colon, description.
         let header = Regex::new(
@@ -31,44 +31,35 @@ impl ConventionalCommitsParser {
     }
 }
 
-impl Default for ConventionalCommitsParser {
+impl Default for ConventionalBrick {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Parser for ConventionalCommitsParser {
-    fn parse(&self, commit: &Commit) -> Change {
-        let first_line = commit.message.lines().next().unwrap_or("").trim();
-        let has_breaking_footer = commit.message.contains("BREAKING CHANGE:")
-            || commit.message.contains("BREAKING-CHANGE:");
+impl ParserBrick for ConventionalBrick {
+    fn refine(&self, ctx: &mut ParseContext) {
+        let has_breaking_footer = ctx.commit.message.contains("BREAKING CHANGE:")
+            || ctx.commit.message.contains("BREAKING-CHANGE:");
 
-        if let Some(caps) = self.header.captures(first_line) {
+        // Parse against a copy so we can mutate ctx.change afterwards.
+        let header = ctx.header.clone();
+        if let Some(caps) = self.header.captures(&header) {
             let kind = caps.name("kind").unwrap().as_str().to_string();
             let scope = caps.name("scope").map(|m| m.as_str().to_string());
             let breaking = caps.name("breaking").is_some() || has_breaking_footer;
             let description = caps.name("desc").unwrap().as_str().trim().to_string();
             let bump = Self::bump_for(&kind, breaking);
-            return Change {
-                kind,
-                scope,
-                description,
-                breaking,
-                bump,
-                references: vec![],
-                commit_hash: commit.hash.clone(),
-            };
-        }
 
-        Change {
-            kind: "other".to_string(),
-            scope: None,
-            description: first_line.to_string(),
-            breaking: false,
-            bump: BumpLevel::None,
-            references: vec![],
-            commit_hash: commit.hash.clone(),
+            ctx.set_kind(kind);
+            ctx.set_scope(scope);
+            ctx.set_description(description);
+            ctx.raise_bump(bump);
+            if breaking {
+                ctx.mark_breaking();
+            }
         }
+        // No match: leave the context untouched for other bricks or the fallback.
     }
 }
 
@@ -78,6 +69,7 @@ mod tests {
     use crate::domain::commit::Commit;
     use crate::domain::ports::Parser;
 
+    use super::super::ComposedParser;
     use super::*;
 
     fn commit(message: &str) -> Commit {
@@ -90,9 +82,14 @@ mod tests {
         }
     }
 
+    /// The conventional brick behind the public Parser seam.
+    fn parser() -> ComposedParser {
+        ComposedParser::new(vec![Box::new(ConventionalBrick::new())])
+    }
+
     #[test]
     fn feat_is_a_minor_change_with_scope() {
-        let change = ConventionalCommitsParser::new().parse(&commit("feat(auth): add login"));
+        let change = parser().parse(&commit("feat(auth): add login"));
         assert_eq!(change.kind, "feat");
         assert_eq!(change.scope.as_deref(), Some("auth"));
         assert_eq!(change.description, "add login");
@@ -102,13 +99,13 @@ mod tests {
 
     #[test]
     fn fix_is_a_patch_change() {
-        let change = ConventionalCommitsParser::new().parse(&commit("fix: correct rounding"));
+        let change = parser().parse(&commit("fix: correct rounding"));
         assert_eq!(change.bump, BumpLevel::Patch);
     }
 
     #[test]
     fn bang_marks_a_breaking_major_change() {
-        let change = ConventionalCommitsParser::new().parse(&commit("feat(api)!: drop v1"));
+        let change = parser().parse(&commit("feat(api)!: drop v1"));
         assert!(change.breaking);
         assert_eq!(change.bump, BumpLevel::Major);
     }
@@ -116,21 +113,21 @@ mod tests {
     #[test]
     fn breaking_change_footer_marks_a_major_change() {
         let message = "feat: new engine\n\nBREAKING CHANGE: config format changed";
-        let change = ConventionalCommitsParser::new().parse(&commit(message));
+        let change = parser().parse(&commit(message));
         assert!(change.breaking);
         assert_eq!(change.bump, BumpLevel::Major);
     }
 
     #[test]
     fn chore_is_a_none_bump() {
-        let change = ConventionalCommitsParser::new().parse(&commit("chore: tidy up"));
+        let change = parser().parse(&commit("chore: tidy up"));
         assert_eq!(change.bump, BumpLevel::None);
         assert_eq!(change.kind, "chore");
     }
 
     #[test]
     fn unrecognised_message_becomes_other_with_none_bump() {
-        let change = ConventionalCommitsParser::new().parse(&commit("just some words"));
+        let change = parser().parse(&commit("just some words"));
         assert_eq!(change.kind, "other");
         assert_eq!(change.bump, BumpLevel::None);
         assert_eq!(change.description, "just some words");

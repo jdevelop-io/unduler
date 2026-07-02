@@ -65,3 +65,36 @@ fn release_creates_a_tag_and_a_changelog() {
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "v1.1.0");
 }
+
+#[test]
+fn preview_uses_the_gitmoji_preset() {
+    let dir = tempfile::tempdir().unwrap();
+    run_git(dir.path(), &["init", "-q"]);
+    run_git(dir.path(), &["config", "user.email", "tester@example.com"]);
+    run_git(dir.path(), &["config", "user.name", "Tester"]);
+
+    std::fs::write(
+        dir.path().join("unduler.toml"),
+        "[parser]\npreset = \"gitmoji\"\n",
+    )
+    .unwrap();
+
+    std::fs::write(dir.path().join("README.md"), "seed").unwrap();
+    run_git(dir.path(), &["add", "."]);
+    run_git(dir.path(), &["commit", "-q", "-m", "🔧 initial setup"]);
+    run_git(dir.path(), &["tag", "v1.0.0"]);
+
+    std::fs::write(dir.path().join("feature.txt"), "x").unwrap();
+    run_git(dir.path(), &["add", "."]);
+    // Pure gitmoji: no conventional type. The ✨ alone must drive the minor bump.
+    run_git(dir.path(), &["commit", "-q", "-m", "✨ add a feature"]);
+
+    Command::cargo_bin("unduler")
+        .unwrap()
+        .current_dir(dir.path())
+        .arg("preview")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("1.0.0 -> 1.1.0"))
+        .stdout(predicate::str::contains("### Added"));
+}

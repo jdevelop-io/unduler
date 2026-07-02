@@ -9,4 +9,6 @@ pub enum DomainError {
     Render(String),
     #[error("io error: {0}")]
     Io(String),
+    #[error("configuration error: {0}")]
+    Config(String),
 }
