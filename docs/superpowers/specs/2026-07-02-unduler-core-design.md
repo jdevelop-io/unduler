@@ -232,8 +232,10 @@ remote in sub-project A.
 
 ## 6. Error handling
 
-- A missing or malformed `unduler.toml` fails fast with a clear message and a
-  pointer to `unduler init`.
+- A missing `unduler.toml` is not an error: the built-in default adapters apply,
+  so Unduler works out of the box. A malformed `unduler.toml` fails fast with a
+  clear message. (`unduler init` scaffolds a starter configuration when the user
+  wants to customise it.)
 - An unparseable commit does not abort the run; it is retained under the "other"
   group with a none bump level.
 - A nothing-to-release outcome is a normal, successful exit, not an error.
