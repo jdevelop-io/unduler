@@ -50,6 +50,7 @@ src/
       workspace.rs                     # GitWorkspaceProvider
       source.rs                        # GitCommitSource
       executor.rs                      # GitReleaseExecutor
+      test_support.rs                  # shared git fixtures for tests (#[cfg(test)])
     changelog/
       mod.rs
       tera_renderer.rs                 # TeraRenderer
@@ -982,38 +983,87 @@ git commit -m "✨ feat(parser): add Conventional Commits parser"
   - `latest_version_tag(repo: &git2::Repository, prefix: &str) -> Result<Option<(String, String)>, DomainError>` returning the tag name and version string of the highest semver-parsable tag whose name starts with `prefix`.
   - `struct GitWorkspaceProvider { repo_path: std::path::PathBuf, tag_prefix: String }` with `GitWorkspaceProvider::new(repo_path, tag_prefix)`, implementing `WorkspaceProvider`. `discover` returns a single `Package` named after the repository directory, path `"."`, current version from the latest tag or `"0.0.0"` when there is none.
 
-- [ ] **Step 1: Write the failing test**
+- [ ] **Step 1: Write the shared git test support module**
 
-In `src/adapters/git/workspace.rs`. This test also exercises `latest_version_tag`. Add a small helper to create commits and tags:
+The three git adapters (workspace, source, executor) all build temporary
+repositories in their tests. Extract the fixtures once into a `#[cfg(test)]`
+module so the git test helpers exist in a single place (DRY). Tasks 8 and 10
+reuse these same helpers.
+
+Create `src/adapters/git/test_support.rs`:
+
+```rust
+//! Git fixtures shared by the adapter tests. Compiled only for tests.
+use std::path::Path;
+
+pub fn signature() -> git2::Signature<'static> {
+    git2::Signature::now("Tester", "tester@example.com").unwrap()
+}
+
+pub fn init_repo(path: &Path) -> git2::Repository {
+    git2::Repository::init(path).unwrap()
+}
+
+/// Create an empty commit (no file change) on HEAD, returning its object id.
+pub fn commit_empty(repo: &git2::Repository, message: &str) -> git2::Oid {
+    let tree_id = {
+        let mut index = repo.index().unwrap();
+        index.write_tree().unwrap()
+    };
+    let tree = repo.find_tree(tree_id).unwrap();
+    let sig = signature();
+    let parent = repo
+        .head()
+        .ok()
+        .and_then(|h| h.target())
+        .map(|oid| repo.find_commit(oid).unwrap());
+    let parents: Vec<&git2::Commit> = parent.iter().collect();
+    repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &parents)
+        .unwrap()
+}
+
+/// Write and commit a single file, returning the new commit id.
+pub fn commit_file(
+    repo: &git2::Repository,
+    path: &str,
+    content: &str,
+    message: &str,
+) -> git2::Oid {
+    let workdir = repo.workdir().unwrap();
+    std::fs::write(workdir.join(path), content).unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(Path::new(path)).unwrap();
+    index.write().unwrap();
+    let tree_id = index.write_tree().unwrap();
+    let tree = repo.find_tree(tree_id).unwrap();
+    let sig = signature();
+    let parent = repo
+        .head()
+        .ok()
+        .and_then(|h| h.target())
+        .map(|oid| repo.find_commit(oid).unwrap());
+    let parents: Vec<&git2::Commit> = parent.iter().collect();
+    repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &parents)
+        .unwrap()
+}
+
+/// Create a lightweight tag pointing at `oid`.
+pub fn tag(repo: &git2::Repository, name: &str, oid: git2::Oid) {
+    let object = repo.find_object(oid, None).unwrap();
+    repo.tag_lightweight(name, &object, false).unwrap();
+}
+```
+
+- [ ] **Step 2: Write the failing test (workspace)**
+
+In `src/adapters/git/workspace.rs`, using the shared helpers:
 
 ```rust
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapters::git::test_support::{commit_empty, init_repo, tag};
     use crate::domain::ports::WorkspaceProvider;
-    use std::path::Path;
-
-    /// Create an empty commit and return its object id.
-    fn commit_empty(repo: &git2::Repository, message: &str) -> git2::Oid {
-        let sig = git2::Signature::now("Tester", "tester@example.com").unwrap();
-        let tree_id = {
-            let mut index = repo.index().unwrap();
-            index.write_tree().unwrap()
-        };
-        let tree = repo.find_tree(tree_id).unwrap();
-        let parent = repo.head().ok().and_then(|h| h.target()).map(|oid| repo.find_commit(oid).unwrap());
-        let parents: Vec<&git2::Commit> = parent.iter().collect();
-        repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &parents).unwrap()
-    }
-
-    fn tag_lightweight(repo: &git2::Repository, name: &str, oid: git2::Oid) {
-        let obj = repo.find_object(oid, None).unwrap();
-        repo.tag_lightweight(name, &obj, false).unwrap();
-    }
-
-    fn init_repo(path: &Path) -> git2::Repository {
-        git2::Repository::init(path).unwrap()
-    }
 
     #[test]
     fn current_version_is_zero_when_there_is_no_tag() {
@@ -1030,9 +1080,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let repo = init_repo(dir.path());
         let c1 = commit_empty(&repo, "one");
-        tag_lightweight(&repo, "v1.0.0", c1);
+        tag(&repo, "v1.0.0", c1);
         let c2 = commit_empty(&repo, "two");
-        tag_lightweight(&repo, "v1.2.0", c2);
+        tag(&repo, "v1.2.0", c2);
         let provider = GitWorkspaceProvider::new(dir.path().to_path_buf(), "v".into());
         let packages = provider.discover().unwrap();
         assert_eq!(packages[0].current_version, "1.2.0");
@@ -1040,7 +1090,7 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: Write `src/adapters/git/tags.rs`**
+- [ ] **Step 3: Write `src/adapters/git/tags.rs`**
 
 ```rust
 use semver::Version;
@@ -1073,7 +1123,7 @@ pub fn latest_version_tag(
 }
 ```
 
-- [ ] **Step 3: Write `src/adapters/git/workspace.rs`**
+- [ ] **Step 4: Write `src/adapters/git/workspace.rs`**
 
 Above the test module:
 
@@ -1118,11 +1168,14 @@ impl WorkspaceProvider for GitWorkspaceProvider {
 }
 ```
 
-- [ ] **Step 4: Write `src/adapters/git/mod.rs`**
+- [ ] **Step 5: Write `src/adapters/git/mod.rs`**
 
 ```rust
 pub mod tags;
 pub mod workspace;
+
+#[cfg(test)]
+pub(crate) mod test_support;
 ```
 
 In `src/adapters/mod.rs` add:
@@ -1131,12 +1184,12 @@ In `src/adapters/mod.rs` add:
 pub mod git;
 ```
 
-- [ ] **Step 5: Run test to verify it fails, then passes**
+- [ ] **Step 6: Run test to verify it fails, then passes**
 
 Run: `cargo test --lib adapters::git::workspace`
-Expected first run (before Steps 2 and 3 exist): FAIL. After implementing: PASS (2 tests).
+Expected first run (before the implementation exists): FAIL. After implementing: PASS (2 tests).
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
 git add src/adapters/git src/adapters/mod.rs
@@ -1158,38 +1211,15 @@ git commit -m "✨ feat(git): resolve current version from tags"
 
 - [ ] **Step 1: Write the failing test**
 
-In `src/adapters/git/source.rs` (reuse the same commit and tag helpers as Task 7; duplicate them in this test module so it is self-contained):
+In `src/adapters/git/source.rs`, using the shared helpers from Task 7:
 
 ```rust
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapters::git::test_support::{commit_file, init_repo, tag};
     use crate::domain::package::Package;
     use crate::domain::ports::CommitSource;
-
-    fn sig() -> git2::Signature<'static> {
-        git2::Signature::now("Tester", "tester@example.com").unwrap()
-    }
-
-    /// Commit a single file with the given content, staged into the index.
-    fn commit_file(repo: &git2::Repository, path: &str, content: &str, message: &str) -> git2::Oid {
-        let workdir = repo.workdir().unwrap();
-        std::fs::write(workdir.join(path), content).unwrap();
-        let mut index = repo.index().unwrap();
-        index.add_path(std::path::Path::new(path)).unwrap();
-        index.write().unwrap();
-        let tree_id = index.write_tree().unwrap();
-        let tree = repo.find_tree(tree_id).unwrap();
-        let signature = sig();
-        let parent = repo.head().ok().and_then(|h| h.target()).map(|oid| repo.find_commit(oid).unwrap());
-        let parents: Vec<&git2::Commit> = parent.iter().collect();
-        repo.commit(Some("HEAD"), &signature, &signature, message, &tree, &parents).unwrap()
-    }
-
-    fn tag(repo: &git2::Repository, name: &str, oid: git2::Oid) {
-        let obj = repo.find_object(oid, None).unwrap();
-        repo.tag_lightweight(name, &obj, false).unwrap();
-    }
 
     fn package() -> Package {
         Package { name: "app".into(), path: ".".into(), current_version: "1.0.0".into() }
@@ -1198,7 +1228,7 @@ mod tests {
     #[test]
     fn lists_only_commits_after_the_last_tag() {
         let dir = tempfile::tempdir().unwrap();
-        let repo = git2::Repository::init(dir.path()).unwrap();
+        let repo = init_repo(dir.path());
         let released = commit_file(&repo, "a.txt", "1", "feat: released");
         tag(&repo, "v1.0.0", released);
         commit_file(&repo, "b.txt", "1", "fix: after release");
@@ -1214,7 +1244,7 @@ mod tests {
     #[test]
     fn lists_the_whole_history_when_there_is_no_tag() {
         let dir = tempfile::tempdir().unwrap();
-        let repo = git2::Repository::init(dir.path()).unwrap();
+        let repo = init_repo(dir.path());
         commit_file(&repo, "a.txt", "1", "feat: first");
         commit_file(&repo, "b.txt", "1", "feat: second");
 
@@ -1592,27 +1622,10 @@ In `src/adapters/git/executor.rs`:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapters::git::test_support::{commit_file, init_repo};
     use crate::domain::change::BumpLevel;
     use crate::domain::package::{Package, PackageRelease, ReleasePlan};
     use crate::domain::ports::{ExecuteOptions, ReleaseExecutor};
-
-    fn sig() -> git2::Signature<'static> {
-        git2::Signature::now("Tester", "tester@example.com").unwrap()
-    }
-
-    fn commit_file(repo: &git2::Repository, path: &str, content: &str, message: &str) -> git2::Oid {
-        let workdir = repo.workdir().unwrap();
-        std::fs::write(workdir.join(path), content).unwrap();
-        let mut index = repo.index().unwrap();
-        index.add_path(std::path::Path::new(path)).unwrap();
-        index.write().unwrap();
-        let tree_id = index.write_tree().unwrap();
-        let tree = repo.find_tree(tree_id).unwrap();
-        let signature = sig();
-        let parent = repo.head().ok().and_then(|h| h.target()).map(|oid| repo.find_commit(oid).unwrap());
-        let parents: Vec<&git2::Commit> = parent.iter().collect();
-        repo.commit(Some("HEAD"), &signature, &signature, message, &tree, &parents).unwrap()
-    }
 
     fn plan() -> ReleasePlan {
         ReleasePlan {
@@ -1628,7 +1641,7 @@ mod tests {
     #[test]
     fn dry_run_writes_nothing_and_creates_no_tag() {
         let dir = tempfile::tempdir().unwrap();
-        let repo = git2::Repository::init(dir.path()).unwrap();
+        let repo = init_repo(dir.path());
         commit_file(&repo, "seed.txt", "1", "chore: seed");
 
         let executor = GitReleaseExecutor::new(
@@ -1646,7 +1659,7 @@ mod tests {
     #[test]
     fn release_writes_changelog_commits_and_tags() {
         let dir = tempfile::tempdir().unwrap();
-        let repo = git2::Repository::init(dir.path()).unwrap();
+        let repo = init_repo(dir.path());
         commit_file(&repo, "seed.txt", "1", "chore: seed");
 
         let executor = GitReleaseExecutor::new(
@@ -1665,7 +1678,7 @@ mod tests {
     #[test]
     fn no_git_writes_changelog_but_creates_no_tag() {
         let dir = tempfile::tempdir().unwrap();
-        let repo = git2::Repository::init(dir.path()).unwrap();
+        let repo = init_repo(dir.path());
         commit_file(&repo, "seed.txt", "1", "chore: seed");
 
         let executor = GitReleaseExecutor::new(
@@ -2360,6 +2373,7 @@ All spec sections map to a task.
 - `plan_release` signature is identical in Task 4 (definition) and Task 12 (call).
 - `TeraRenderer::with_default_template` and `render` match between Task 9 and Task 12.
 - `GitWorkspaceProvider::new`, `GitCommitSource::new`, `GitReleaseExecutor::new` signatures match between their tasks and Task 12.
+- Git test fixtures (`init_repo`, `commit_empty`, `commit_file`, `tag`, `signature`) are defined once in `src/adapters/git/test_support.rs` (Task 7) and reused by Tasks 8 and 10 rather than duplicated.
 - `ExecuteOptions { dry_run, no_git }` fields match between Task 3, Task 10, and Task 12.
 - `ReleasePlan { releases: Vec<PackageRelease> }` and `PackageRelease` fields are consistent across Tasks 3, 4, 9, 10, 12.
 - `Config` and its sections match between Task 11 and Task 12.
