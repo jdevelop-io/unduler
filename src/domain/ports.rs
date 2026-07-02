@@ -47,3 +47,16 @@ pub trait ReleaseExecutor {
         options: ExecuteOptions,
     ) -> Result<(), DomainError>;
 }
+
+/// A civil date in the proleptic Gregorian calendar, interpreted as UTC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CalendarDate {
+    pub year: i32,
+    pub month: u32, // 1..=12
+    pub day: u32,   // 1..=31
+}
+
+/// Supplies the current calendar date. Injected into date-driven schemes.
+pub trait Clock {
+    fn today(&self) -> Result<CalendarDate, DomainError>;
+}
