@@ -1,0 +1,7 @@
+## [{{ version }}]
+{% for group in groups %}
+### {{ group.heading }}
+{% for entry in group.entries %}
+- {% if entry.breaking %}**BREAKING** {% endif %}{% if entry.scope %}**{{ entry.scope }}:** {% endif %}{{ entry.description }}
+{%- endfor %}
+{% endfor %}
