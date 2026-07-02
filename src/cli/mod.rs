@@ -85,9 +85,9 @@ fn build_pipeline(repo_path: &Path, config: &Config) -> Result<Pipeline> {
             let format = config.versioning.format.as_deref().unwrap_or(DEFAULT_FORMAT);
             Box::new(CalVerScheme::new(format, Box::new(SystemClock))?)
         }
-        other => bail!(
-            "unsupported versioning scheme '{other}'; supported schemes: 'semver', 'calver'"
-        ),
+        other => {
+            bail!("unsupported versioning scheme '{other}'; supported schemes: 'semver', 'calver'")
+        }
     };
 
     let prefix = config.project.tag_prefix.clone();
@@ -118,12 +118,10 @@ fn build_parser(config: &Config) -> Result<Box<dyn Parser>> {
 /// Compute the single-package release plan.
 fn compute_plan(pipeline: &Pipeline) -> Result<ReleasePlan> {
     let packages = pipeline.workspace.discover()?;
-    let package = packages
-        .into_iter()
-        .next()
-        .context("no package discovered in the repository")?;
+    let package = packages.into_iter().next().context("no package discovered in the repository")?;
     let commits = pipeline.source.commits_since_release(&package)?;
-    let release = plan_release(&package, &commits, pipeline.parser.as_ref(), pipeline.scheme.as_ref())?;
+    let release =
+        plan_release(&package, &commits, pipeline.parser.as_ref(), pipeline.scheme.as_ref())?;
     Ok(ReleasePlan { releases: vec![release] })
 }
 

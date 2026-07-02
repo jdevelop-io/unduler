@@ -5,11 +5,8 @@ use assert_cmd::prelude::*;
 use predicates::prelude::*;
 
 fn run_git(dir: &Path, args: &[&str]) {
-    let status = Command::new("git")
-        .current_dir(dir)
-        .args(args)
-        .status()
-        .expect("git is available");
+    let status =
+        Command::new("git").current_dir(dir).args(args).status().expect("git is available");
     assert!(status.success(), "git {:?} failed", args);
 }
 
@@ -73,11 +70,7 @@ fn preview_uses_the_gitmoji_preset() {
     run_git(dir.path(), &["config", "user.email", "tester@example.com"]);
     run_git(dir.path(), &["config", "user.name", "Tester"]);
 
-    std::fs::write(
-        dir.path().join("unduler.toml"),
-        "[parser]\npreset = \"gitmoji\"\n",
-    )
-    .unwrap();
+    std::fs::write(dir.path().join("unduler.toml"), "[parser]\npreset = \"gitmoji\"\n").unwrap();
 
     std::fs::write(dir.path().join("README.md"), "seed").unwrap();
     run_git(dir.path(), &["add", "."]);
@@ -104,11 +97,7 @@ fn preview_uses_the_calver_scheme() {
     let dir = tempfile::tempdir().unwrap();
     setup_repo(dir.path());
 
-    std::fs::write(
-        dir.path().join("unduler.toml"),
-        "[versioning]\nscheme = \"calver\"\n",
-    )
-    .unwrap();
+    std::fs::write(dir.path().join("unduler.toml"), "[versioning]\nscheme = \"calver\"\n").unwrap();
 
     Command::cargo_bin("unduler")
         .unwrap()

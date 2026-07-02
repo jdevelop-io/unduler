@@ -79,10 +79,8 @@ impl CalverFormat {
             rest = &rest[c.len_utf8()..];
         }
 
-        let micro_is_last = segments
-            .last()
-            .map(|s| *s == Segment::Token(Token::Micro))
-            .unwrap_or(false);
+        let micro_is_last =
+            segments.last().map(|s| *s == Segment::Token(Token::Micro)).unwrap_or(false);
         if has_micro && !micro_is_last {
             return Err(DomainError::Config(
                 "the MICRO token must be the last token in a calver format".into(),
@@ -90,8 +88,8 @@ impl CalverFormat {
         }
 
         if has_micro {
-            let preceded_by_literal = segments.len() >= 2
-                && matches!(segments[segments.len() - 2], Segment::Literal(_));
+            let preceded_by_literal =
+                segments.len() >= 2 && matches!(segments[segments.len() - 2], Segment::Literal(_));
             if !preceded_by_literal {
                 return Err(DomainError::Config(
                     "the MICRO token must be preceded by a literal separator in a calver format"

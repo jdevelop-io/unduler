@@ -211,10 +211,8 @@ mod tests {
     fn an_override_adds_a_new_emoji() {
         use crate::config::GitmojiRule;
         let mut overrides = std::collections::HashMap::new();
-        overrides.insert(
-            "🚀".to_string(),
-            GitmojiRule { kind: "deploy".into(), bump: "patch".into() },
-        );
+        overrides
+            .insert("🚀".to_string(), GitmojiRule { kind: "deploy".into(), bump: "patch".into() });
         let brick = GitmojiBrick::with_overrides(&overrides).unwrap();
         let parser = ComposedParser::new(vec![Box::new(brick)]);
         let change = parser.parse(&commit("🚀 ship it"));
@@ -226,10 +224,8 @@ mod tests {
     fn an_override_redefines_a_built_in_emoji() {
         use crate::config::GitmojiRule;
         let mut overrides = std::collections::HashMap::new();
-        overrides.insert(
-            "🐛".to_string(),
-            GitmojiRule { kind: "bugfix".into(), bump: "minor".into() },
-        );
+        overrides
+            .insert("🐛".to_string(), GitmojiRule { kind: "bugfix".into(), bump: "minor".into() });
         let brick = GitmojiBrick::with_overrides(&overrides).unwrap();
         let parser = ComposedParser::new(vec![Box::new(brick)]);
         let change = parser.parse(&commit("🐛 correct rounding"));
@@ -241,10 +237,8 @@ mod tests {
     fn a_malformed_bump_level_is_a_config_error() {
         use crate::config::GitmojiRule;
         let mut overrides = std::collections::HashMap::new();
-        overrides.insert(
-            "🚀".to_string(),
-            GitmojiRule { kind: "deploy".into(), bump: "huge".into() },
-        );
+        overrides
+            .insert("🚀".to_string(), GitmojiRule { kind: "deploy".into(), bump: "huge".into() });
         let error = GitmojiBrick::with_overrides(&overrides).unwrap_err();
         assert!(matches!(error, crate::domain::error::DomainError::Config(_)));
     }

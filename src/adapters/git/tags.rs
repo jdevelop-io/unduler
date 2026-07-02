@@ -7,9 +7,7 @@ pub fn latest_version_tag(
     repo: &git2::Repository,
     prefix: &str,
 ) -> Result<Option<(String, String)>, DomainError> {
-    let tag_names = repo
-        .tag_names(None)
-        .map_err(|e| DomainError::Git(e.to_string()))?;
+    let tag_names = repo.tag_names(None).map_err(|e| DomainError::Git(e.to_string()))?;
 
     let mut best: Option<(Version, String)> = None;
     for name in tag_names.iter().flatten() {

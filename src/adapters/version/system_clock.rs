@@ -35,15 +35,12 @@ fn civil_from_timestamp(secs: i64) -> CalendarDate {
 
 #[cfg(test)]
 mod tests {
-    use crate::domain::ports::CalendarDate;
     use super::*;
+    use crate::domain::ports::CalendarDate;
 
     #[test]
     fn epoch_is_1970_01_01() {
-        assert_eq!(
-            civil_from_timestamp(0),
-            CalendarDate { year: 1970, month: 1, day: 1 }
-        );
+        assert_eq!(civil_from_timestamp(0), CalendarDate { year: 1970, month: 1, day: 1 });
     }
 
     #[test]

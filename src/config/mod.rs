@@ -82,10 +82,7 @@ impl Default for VersioningConfig {
 }
 impl Default for ChangelogConfig {
     fn default() -> Self {
-        Self {
-            template: default_changelog_template(),
-            output: default_changelog_output(),
-        }
+        Self { template: default_changelog_template(), output: default_changelog_output() }
     }
 }
 impl Config {
