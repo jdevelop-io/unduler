@@ -1,10 +1,13 @@
 use std::collections::HashMap;
 
+use crate::config::GitmojiRule;
 use crate::domain::change::BumpLevel;
+use crate::domain::error::DomainError;
 
 use super::{ParseContext, ParserBrick};
 
 /// One row of the gitmoji table.
+#[derive(Debug)]
 struct GitmojiEntry {
     /// The Conventional Commits kind to set, or `None` to leave the kind alone.
     kind: Option<String>,
@@ -19,6 +22,7 @@ impl GitmojiEntry {
 }
 
 /// Reads a leading gitmoji and maps it to a kind and a bump level.
+#[derive(Debug)]
 pub struct GitmojiBrick {
     table: HashMap<String, GitmojiEntry>,
 }
@@ -26,6 +30,20 @@ pub struct GitmojiBrick {
 impl GitmojiBrick {
     pub fn new() -> Self {
         Self { table: Self::default_table() }
+    }
+
+    /// Build the brick from the built-in table with user overrides merged on
+    /// top, per emoji. Fails if an override carries an unknown bump level.
+    pub fn with_overrides(overrides: &HashMap<String, GitmojiRule>) -> Result<Self, DomainError> {
+        let mut table = Self::default_table();
+        for (emoji, rule) in overrides {
+            let bump = parse_bump(&rule.bump)?;
+            table.insert(
+                emoji.clone(),
+                GitmojiEntry::new(Some(&rule.kind), bump, bump == BumpLevel::Major),
+            );
+        }
+        Ok(Self { table })
     }
 
     /// The built-in table, keyed by both the Unicode emoji and its shortcode.
@@ -106,6 +124,18 @@ impl ParserBrick for GitmojiBrick {
     }
 }
 
+fn parse_bump(raw: &str) -> Result<BumpLevel, DomainError> {
+    match raw {
+        "none" => Ok(BumpLevel::None),
+        "patch" => Ok(BumpLevel::Patch),
+        "minor" => Ok(BumpLevel::Minor),
+        "major" => Ok(BumpLevel::Major),
+        other => Err(DomainError::Config(format!(
+            "unknown bump level '{other}'; valid values are none, patch, minor, major"
+        ))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::domain::change::BumpLevel;
@@ -175,5 +205,47 @@ mod tests {
         // No gitmoji brick effect: description falls back to the full header.
         assert_eq!(change.kind, "other");
         assert_eq!(change.description, "feat: add login");
+    }
+
+    #[test]
+    fn an_override_adds_a_new_emoji() {
+        use crate::config::GitmojiRule;
+        let mut overrides = std::collections::HashMap::new();
+        overrides.insert(
+            "🚀".to_string(),
+            GitmojiRule { kind: "deploy".into(), bump: "patch".into() },
+        );
+        let brick = GitmojiBrick::with_overrides(&overrides).unwrap();
+        let parser = ComposedParser::new(vec![Box::new(brick)]);
+        let change = parser.parse(&commit("🚀 ship it"));
+        assert_eq!(change.kind, "deploy");
+        assert_eq!(change.bump, BumpLevel::Patch);
+    }
+
+    #[test]
+    fn an_override_redefines_a_built_in_emoji() {
+        use crate::config::GitmojiRule;
+        let mut overrides = std::collections::HashMap::new();
+        overrides.insert(
+            "🐛".to_string(),
+            GitmojiRule { kind: "bugfix".into(), bump: "minor".into() },
+        );
+        let brick = GitmojiBrick::with_overrides(&overrides).unwrap();
+        let parser = ComposedParser::new(vec![Box::new(brick)]);
+        let change = parser.parse(&commit("🐛 correct rounding"));
+        assert_eq!(change.kind, "bugfix");
+        assert_eq!(change.bump, BumpLevel::Minor);
+    }
+
+    #[test]
+    fn a_malformed_bump_level_is_a_config_error() {
+        use crate::config::GitmojiRule;
+        let mut overrides = std::collections::HashMap::new();
+        overrides.insert(
+            "🚀".to_string(),
+            GitmojiRule { kind: "deploy".into(), bump: "huge".into() },
+        );
+        let error = GitmojiBrick::with_overrides(&overrides).unwrap_err();
+        assert!(matches!(error, crate::domain::error::DomainError::Config(_)));
     }
 }

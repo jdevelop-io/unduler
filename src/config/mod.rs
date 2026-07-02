@@ -42,6 +42,14 @@ pub struct ChangelogConfig {
     pub output: String,
 }
 
+/// A user override for a single gitmoji entry.
+#[derive(Debug, Clone, Deserialize)]
+pub struct GitmojiRule {
+    pub kind: String,
+    /// One of "none", "patch", "minor", "major".
+    pub bump: String,
+}
+
 fn default_tag_prefix() -> String {
     "v".to_string()
 }
