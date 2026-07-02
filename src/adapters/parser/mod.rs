@@ -1,4 +1,5 @@
 pub mod conventional;
+pub mod gitmoji;
 
 use crate::domain::change::{BumpLevel, Change};
 use crate::domain::commit::Commit;
