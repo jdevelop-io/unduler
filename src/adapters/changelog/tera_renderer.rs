@@ -50,10 +50,8 @@ impl TeraRenderer {
     fn group(changes: &[Change]) -> Vec<Group> {
         // Preserve a stable heading order.
         let order = ["Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"];
-        let mut groups: Vec<Group> = order
-            .iter()
-            .map(|h| Group { heading: (*h).to_string(), entries: vec![] })
-            .collect();
+        let mut groups: Vec<Group> =
+            order.iter().map(|h| Group { heading: (*h).to_string(), entries: vec![] }).collect();
 
         for change in changes {
             let heading = Self::heading_for(change);
@@ -82,9 +80,7 @@ impl ChangelogRenderer for TeraRenderer {
         context.insert("version", &release.next_version);
         context.insert("groups", &Self::group(&release.changes));
 
-        self.tera
-            .render(TEMPLATE_NAME, &context)
-            .map_err(|e| DomainError::Render(e.to_string()))
+        self.tera.render(TEMPLATE_NAME, &context).map_err(|e| DomainError::Render(e.to_string()))
     }
 }
 
@@ -110,7 +106,11 @@ mod tests {
     fn plan(changes: Vec<Change>) -> ReleasePlan {
         ReleasePlan {
             releases: vec![PackageRelease {
-                package: Package { name: "app".into(), path: ".".into(), current_version: "1.0.0".into() },
+                package: Package {
+                    name: "app".into(),
+                    path: ".".into(),
+                    current_version: "1.0.0".into(),
+                },
                 next_version: "1.1.0".into(),
                 bump: BumpLevel::Minor,
                 changes,
@@ -138,9 +138,7 @@ mod tests {
     #[test]
     fn flags_breaking_entries() {
         let renderer = TeraRenderer::with_default_template().unwrap();
-        let output = renderer
-            .render(&plan(vec![change("feat", None, "drop v1", true)]))
-            .unwrap();
+        let output = renderer.render(&plan(vec![change("feat", None, "drop v1", true)])).unwrap();
         assert!(output.contains("**BREAKING**"));
     }
 }

@@ -19,8 +19,8 @@ impl GitWorkspaceProvider {
 
 impl WorkspaceProvider for GitWorkspaceProvider {
     fn discover(&self) -> Result<Vec<Package>, DomainError> {
-        let repo = git2::Repository::open(&self.repo_path)
-            .map_err(|e| DomainError::Git(e.to_string()))?;
+        let repo =
+            git2::Repository::open(&self.repo_path).map_err(|e| DomainError::Git(e.to_string()))?;
         let current_version = latest_version_tag(&repo, &self.tag_prefix)?
             .map(|(_, version)| version)
             .unwrap_or_else(|| "0.0.0".to_string());
@@ -29,11 +29,7 @@ impl WorkspaceProvider for GitWorkspaceProvider {
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| "package".to_string());
-        Ok(vec![Package {
-            name,
-            path: ".".to_string(),
-            current_version,
-        }])
+        Ok(vec![Package { name, path: ".".to_string(), current_version }])
     }
 }
 

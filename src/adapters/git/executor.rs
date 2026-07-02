@@ -24,11 +24,8 @@ fn prepend_to_file(path: &Path, section: &str) -> Result<(), DomainError> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(DomainError::Io(e.to_string())),
     };
-    let combined = if existing.is_empty() {
-        section.to_string()
-    } else {
-        format!("{section}\n{existing}")
-    };
+    let combined =
+        if existing.is_empty() { section.to_string() } else { format!("{section}\n{existing}") };
     std::fs::write(path, combined).map_err(|e| DomainError::Io(e.to_string()))
 }
 
@@ -55,18 +52,14 @@ impl ReleaseExecutor for GitReleaseExecutor {
             .ok_or_else(|| DomainError::Git("release plan has no package".to_string()))?;
         let version = &release.next_version;
 
-        let repo = git2::Repository::open(&self.repo_path)
-            .map_err(|e| DomainError::Git(e.to_string()))?;
+        let repo =
+            git2::Repository::open(&self.repo_path).map_err(|e| DomainError::Git(e.to_string()))?;
 
         // Stage the changelog file relative to the working directory.
-        let changelog_relative = self
-            .changelog_path
-            .strip_prefix(&self.repo_path)
-            .unwrap_or(&self.changelog_path);
+        let changelog_relative =
+            self.changelog_path.strip_prefix(&self.repo_path).unwrap_or(&self.changelog_path);
         let mut index = repo.index().map_err(|e| DomainError::Git(e.to_string()))?;
-        index
-            .add_path(changelog_relative)
-            .map_err(|e| DomainError::Git(e.to_string()))?;
+        index.add_path(changelog_relative).map_err(|e| DomainError::Git(e.to_string()))?;
         index.write().map_err(|e| DomainError::Git(e.to_string()))?;
         let tree_id = index.write_tree().map_err(|e| DomainError::Git(e.to_string()))?;
         let tree = repo.find_tree(tree_id).map_err(|e| DomainError::Git(e.to_string()))?;
@@ -92,9 +85,8 @@ impl ReleaseExecutor for GitReleaseExecutor {
 
         // Tag last: an earlier failure never leaves a tag behind.
         let tag_name = format!("{}{}", self.tag_prefix, version);
-        let object = repo
-            .find_object(commit_oid, None)
-            .map_err(|e| DomainError::Git(e.to_string()))?;
+        let object =
+            repo.find_object(commit_oid, None).map_err(|e| DomainError::Git(e.to_string()))?;
         repo.tag_lightweight(&tag_name, &object, false)
             .map_err(|e| DomainError::Git(e.to_string()))?;
 
@@ -113,7 +105,11 @@ mod tests {
     fn plan() -> ReleasePlan {
         ReleasePlan {
             releases: vec![PackageRelease {
-                package: Package { name: "app".into(), path: ".".into(), current_version: "1.0.0".into() },
+                package: Package {
+                    name: "app".into(),
+                    path: ".".into(),
+                    current_version: "1.0.0".into(),
+                },
                 next_version: "1.1.0".into(),
                 bump: BumpLevel::Minor,
                 changes: vec![],
@@ -185,7 +181,8 @@ mod tests {
         let changelog_path = dir.path().join("CHANGELOG.md");
         std::fs::write(&changelog_path, "## [0.9.0]\n\n### Added\n- old thing\n").unwrap();
 
-        let executor = GitReleaseExecutor::new(dir.path().to_path_buf(), "v".into(), changelog_path.clone());
+        let executor =
+            GitReleaseExecutor::new(dir.path().to_path_buf(), "v".into(), changelog_path.clone());
         let options = ExecuteOptions::default();
         executor.execute(&plan(), "## [1.1.0]\n\n### Added\n- new thing\n", options).unwrap();
 

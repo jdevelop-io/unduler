@@ -4,8 +4,8 @@
 //! `domain` holds the model and the port traits, `core` holds the pure
 //! computation, and `adapters` holds the infrastructure implementations.
 
-pub mod domain;
-pub mod core;
 pub mod adapters;
-pub mod config;
 pub mod cli;
+pub mod config;
+pub mod core;
+pub mod domain;

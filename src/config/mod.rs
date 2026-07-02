@@ -37,6 +37,8 @@ pub struct ParserConfig {
 pub struct VersioningConfig {
     #[serde(default = "default_versioning_scheme")]
     pub scheme: String,
+    #[serde(default)]
+    pub format: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -75,15 +77,12 @@ impl Default for ProjectConfig {
 }
 impl Default for VersioningConfig {
     fn default() -> Self {
-        Self { scheme: default_versioning_scheme() }
+        Self { scheme: default_versioning_scheme(), format: None }
     }
 }
 impl Default for ChangelogConfig {
     fn default() -> Self {
-        Self {
-            template: default_changelog_template(),
-            output: default_changelog_output(),
-        }
+        Self { template: default_changelog_template(), output: default_changelog_output() }
     }
 }
 impl Config {
@@ -126,5 +125,23 @@ mod tests {
         std::fs::write(&path, "[changelog]\noutput = \"HISTORY.md\"\n").unwrap();
         let config = Config::load(&path).unwrap();
         assert_eq!(config.changelog.output, "HISTORY.md");
+    }
+
+    #[test]
+    fn the_calver_format_is_read() {
+        let toml = r#"
+            [versioning]
+            scheme = "calver"
+            format = "YYYY.0M.0D"
+        "#;
+        let config: Config = toml::from_str(toml).unwrap();
+        assert_eq!(config.versioning.scheme, "calver");
+        assert_eq!(config.versioning.format.as_deref(), Some("YYYY.0M.0D"));
+    }
+
+    #[test]
+    fn the_format_defaults_to_none() {
+        let config: Config = toml::from_str("").unwrap();
+        assert!(config.versioning.format.is_none());
     }
 }

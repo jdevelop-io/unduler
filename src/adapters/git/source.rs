@@ -47,10 +47,7 @@ fn changed_paths(
     Ok(paths)
 }
 
-fn to_domain_commit(
-    repo: &git2::Repository,
-    commit: &git2::Commit,
-) -> Result<Commit, DomainError> {
+fn to_domain_commit(repo: &git2::Repository, commit: &git2::Commit) -> Result<Commit, DomainError> {
     Ok(Commit {
         hash: commit.id().to_string(),
         message: commit.message().unwrap_or("").to_string(),
@@ -62,31 +59,24 @@ fn to_domain_commit(
 
 impl CommitSource for GitCommitSource {
     fn commits_since_release(&self, _package: &Package) -> Result<Vec<Commit>, DomainError> {
-        let repo = git2::Repository::open(&self.repo_path)
-            .map_err(|e| DomainError::Git(e.to_string()))?;
+        let repo =
+            git2::Repository::open(&self.repo_path).map_err(|e| DomainError::Git(e.to_string()))?;
 
         let baseline = latest_version_tag(&repo, &self.tag_prefix)?;
 
         let mut revwalk = repo.revwalk().map_err(|e| DomainError::Git(e.to_string()))?;
         revwalk.push_head().map_err(|e| DomainError::Git(e.to_string()))?;
         if let Some((tag_name, _)) = &baseline {
-            let object = repo
-                .revparse_single(tag_name)
-                .map_err(|e| DomainError::Git(e.to_string()))?;
-            let commit = object
-                .peel_to_commit()
-                .map_err(|e| DomainError::Git(e.to_string()))?;
-            revwalk
-                .hide(commit.id())
-                .map_err(|e| DomainError::Git(e.to_string()))?;
+            let object =
+                repo.revparse_single(tag_name).map_err(|e| DomainError::Git(e.to_string()))?;
+            let commit = object.peel_to_commit().map_err(|e| DomainError::Git(e.to_string()))?;
+            revwalk.hide(commit.id()).map_err(|e| DomainError::Git(e.to_string()))?;
         }
 
         let mut commits = Vec::new();
         for oid in revwalk {
             let oid = oid.map_err(|e| DomainError::Git(e.to_string()))?;
-            let commit = repo
-                .find_commit(oid)
-                .map_err(|e| DomainError::Git(e.to_string()))?;
+            let commit = repo.find_commit(oid).map_err(|e| DomainError::Git(e.to_string()))?;
             commits.push(to_domain_commit(&repo, &commit)?);
         }
         Ok(commits)

@@ -5,11 +5,8 @@ use assert_cmd::prelude::*;
 use predicates::prelude::*;
 
 fn run_git(dir: &Path, args: &[&str]) {
-    let status = Command::new("git")
-        .current_dir(dir)
-        .args(args)
-        .status()
-        .expect("git is available");
+    let status =
+        Command::new("git").current_dir(dir).args(args).status().expect("git is available");
     assert!(status.success(), "git {:?} failed", args);
 }
 
@@ -73,11 +70,7 @@ fn preview_uses_the_gitmoji_preset() {
     run_git(dir.path(), &["config", "user.email", "tester@example.com"]);
     run_git(dir.path(), &["config", "user.name", "Tester"]);
 
-    std::fs::write(
-        dir.path().join("unduler.toml"),
-        "[parser]\npreset = \"gitmoji\"\n",
-    )
-    .unwrap();
+    std::fs::write(dir.path().join("unduler.toml"), "[parser]\npreset = \"gitmoji\"\n").unwrap();
 
     std::fs::write(dir.path().join("README.md"), "seed").unwrap();
     run_git(dir.path(), &["add", "."]);
@@ -96,5 +89,23 @@ fn preview_uses_the_gitmoji_preset() {
         .assert()
         .success()
         .stdout(predicate::str::contains("1.0.0 -> 1.1.0"))
+        .stdout(predicate::str::contains("### Added"));
+}
+
+#[test]
+fn preview_uses_the_calver_scheme() {
+    let dir = tempfile::tempdir().unwrap();
+    setup_repo(dir.path());
+
+    std::fs::write(dir.path().join("unduler.toml"), "[versioning]\nscheme = \"calver\"\n").unwrap();
+
+    Command::cargo_bin("unduler")
+        .unwrap()
+        .current_dir(dir.path())
+        .arg("preview")
+        .assert()
+        .success()
+        // The current tag is v1.0.0; the calver next version is dated today.
+        .stdout(predicate::str::is_match(r"1\.0\.0 -> \d{4}\.\d{2}\.\d+").unwrap())
         .stdout(predicate::str::contains("### Added"));
 }

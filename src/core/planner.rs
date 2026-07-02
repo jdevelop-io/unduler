@@ -18,12 +18,7 @@ pub fn plan_release(
     } else {
         scheme.next(&package.current_version, bump)?
     };
-    Ok(PackageRelease {
-        package: package.clone(),
-        next_version,
-        bump,
-        changes,
-    })
+    Ok(PackageRelease { package: package.clone(), next_version, bump, changes })
 }
 
 #[cfg(test)]
@@ -60,7 +55,11 @@ mod tests {
     /// A scheme that appends the bump name, so we can assert it was consulted.
     struct FakeScheme;
     impl VersionScheme for FakeScheme {
-        fn next(&self, current: &str, bump: BumpLevel) -> Result<String, crate::domain::error::DomainError> {
+        fn next(
+            &self,
+            current: &str,
+            bump: BumpLevel,
+        ) -> Result<String, crate::domain::error::DomainError> {
             Ok(format!("{current}+{bump:?}"))
         }
     }

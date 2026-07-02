@@ -116,14 +116,9 @@ pub fn resolve_bricks(
         (None, None) => expand_preset("conventional-commits")?,
     };
     if names.is_empty() {
-        return Err(DomainError::Config(
-            "parser.bricks must not be empty".to_string(),
-        ));
+        return Err(DomainError::Config("parser.bricks must not be empty".to_string()));
     }
-    names
-        .iter()
-        .map(|name| build_brick(name, gitmoji_overrides))
-        .collect()
+    names.iter().map(|name| build_brick(name, gitmoji_overrides)).collect()
 }
 
 fn expand_preset(preset: &str) -> Result<Vec<String>, DomainError> {
@@ -224,8 +219,7 @@ mod tests {
 
     #[test]
     fn gitmoji_conventional_preset_keeps_the_stronger_bump() {
-        let bricks =
-            resolve_bricks(Some("gitmoji-conventional"), None, &HashMap::new()).unwrap();
+        let bricks = resolve_bricks(Some("gitmoji-conventional"), None, &HashMap::new()).unwrap();
         // 💥 says major, feat says minor: the release stays major.
         let change = parse_first_line(bricks, "💥 feat: drop v1");
         assert_eq!(change.kind, "feat");
