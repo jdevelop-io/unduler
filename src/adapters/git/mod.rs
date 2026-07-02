@@ -1,3 +1,4 @@
+pub mod executor;
 pub mod source;
 pub mod tags;
 pub mod workspace;
