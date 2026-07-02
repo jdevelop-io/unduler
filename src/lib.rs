@@ -8,3 +8,4 @@ pub mod domain;
 pub mod core;
 pub mod adapters;
 pub mod config;
+pub mod cli;
