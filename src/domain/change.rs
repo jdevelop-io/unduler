@@ -14,6 +14,18 @@ impl BumpLevel {
     }
 }
 
+/// The semantic interpretation of a commit for the purpose of a release.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    pub kind: String,
+    pub scope: Option<String>,
+    pub description: String,
+    pub breaking: bool,
+    pub bump: BumpLevel,
+    pub references: Vec<String>,
+    pub commit_hash: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
