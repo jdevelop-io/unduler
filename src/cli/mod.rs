@@ -8,7 +8,9 @@ use crate::adapters::git::executor::GitReleaseExecutor;
 use crate::adapters::git::source::GitCommitSource;
 use crate::adapters::git::workspace::GitWorkspaceProvider;
 use crate::adapters::parser::{resolve_bricks, ComposedParser};
+use crate::adapters::version::calver_scheme::{CalVerScheme, DEFAULT_FORMAT};
 use crate::adapters::version::semver_scheme::SemverScheme;
+use crate::adapters::version::system_clock::SystemClock;
 use crate::config::Config;
 use crate::core::planner::plan_release;
 use crate::domain::package::ReleasePlan;
@@ -70,12 +72,6 @@ struct Pipeline {
 }
 
 fn build_pipeline(repo_path: &Path, config: &Config) -> Result<Pipeline> {
-    if config.versioning.scheme != "semver" {
-        bail!(
-            "unsupported versioning scheme '{}'; sub-project A supports 'semver'",
-            config.versioning.scheme
-        );
-    }
     if config.changelog.template != "keep-a-changelog" {
         bail!(
             "unsupported changelog template '{}'; sub-project A supports 'keep-a-changelog'",
@@ -83,12 +79,23 @@ fn build_pipeline(repo_path: &Path, config: &Config) -> Result<Pipeline> {
         );
     }
 
+    let scheme: Box<dyn VersionScheme> = match config.versioning.scheme.as_str() {
+        "semver" => Box::new(SemverScheme),
+        "calver" => {
+            let format = config.versioning.format.as_deref().unwrap_or(DEFAULT_FORMAT);
+            Box::new(CalVerScheme::new(format, Box::new(SystemClock))?)
+        }
+        other => bail!(
+            "unsupported versioning scheme '{other}'; supported schemes: 'semver', 'calver'"
+        ),
+    };
+
     let prefix = config.project.tag_prefix.clone();
     Ok(Pipeline {
         workspace: Box::new(GitWorkspaceProvider::new(repo_path.to_path_buf(), prefix.clone())),
         source: Box::new(GitCommitSource::new(repo_path.to_path_buf(), prefix.clone())),
         parser: build_parser(config)?,
-        scheme: Box::new(SemverScheme),
+        scheme,
         renderer: Box::new(TeraRenderer::with_default_template()?),
         executor: GitReleaseExecutor::new(
             repo_path.to_path_buf(),
@@ -190,5 +197,39 @@ pub fn run() -> Result<()> {
             }
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use std::path::Path;
+
+    fn config_with(scheme: &str, format: Option<&str>) -> Config {
+        let mut config = Config::default();
+        config.versioning.scheme = scheme.to_string();
+        config.versioning.format = format.map(|s| s.to_string());
+        config
+    }
+
+    #[test]
+    fn an_unknown_scheme_is_rejected() {
+        assert!(build_pipeline(Path::new("."), &config_with("mercurial", None)).is_err());
+    }
+
+    #[test]
+    fn calver_with_an_invalid_format_is_rejected() {
+        assert!(build_pipeline(Path::new("."), &config_with("calver", Some("YYY"))).is_err());
+    }
+
+    #[test]
+    fn calver_with_the_default_format_builds() {
+        assert!(build_pipeline(Path::new("."), &config_with("calver", None)).is_ok());
+    }
+
+    #[test]
+    fn semver_still_builds() {
+        assert!(build_pipeline(Path::new("."), &config_with("semver", None)).is_ok());
     }
 }
