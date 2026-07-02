@@ -89,6 +89,17 @@ impl CalverFormat {
             ));
         }
 
+        if has_micro {
+            let preceded_by_literal = segments.len() >= 2
+                && matches!(segments[segments.len() - 2], Segment::Literal(_));
+            if !preceded_by_literal {
+                return Err(DomainError::Config(
+                    "the MICRO token must be preceded by a literal separator in a calver format"
+                        .into(),
+                ));
+            }
+        }
+
         Ok(CalverFormat { segments, has_micro })
     }
 
@@ -220,6 +231,21 @@ mod tests {
     #[test]
     fn micro_must_be_the_last_token() {
         assert!(CalverFormat::parse("MICRO.YYYY").is_err());
+    }
+
+    #[test]
+    fn micro_must_be_preceded_by_a_literal_separator() {
+        assert!(CalverFormat::parse("YYYY.MMMICRO").is_err());
+    }
+
+    #[test]
+    fn a_lone_micro_token_is_an_error() {
+        assert!(CalverFormat::parse("MICRO").is_err());
+    }
+
+    #[test]
+    fn the_default_format_still_parses_with_the_separator_guard() {
+        assert!(CalverFormat::parse("YYYY.0M.MICRO").is_ok());
     }
 
     use crate::domain::change::BumpLevel;

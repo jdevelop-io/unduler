@@ -148,7 +148,10 @@ Constraints, enforced at construction and reported as `DomainError::Config`:
 - an empty format is an error,
 - an alphanumeric run that is not a recognised token is an error (this catches
   typos such as `YYY` or `MICR0`),
-- if `MICRO` appears, it must be the last token in the format.
+- if `MICRO` appears, it must be the last token in the format,
+- if `MICRO` appears, it must be immediately preceded by a literal separator,
+  so the rendered date prefix always ends in a non-digit and the in-period
+  counter cannot over-match into another period's version.
 
 ## 5. The next-version algorithm
 
