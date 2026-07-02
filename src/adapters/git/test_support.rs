@@ -1,4 +1,7 @@
 //! Git fixtures shared by the adapter tests. Compiled only for tests.
+// This is a shared test-fixture library; not all helpers are consumed by all test modules.
+#![allow(dead_code)]
+
 use std::path::Path;
 
 pub fn signature() -> git2::Signature<'static> {
