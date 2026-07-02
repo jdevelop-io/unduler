@@ -19,7 +19,11 @@ impl GitReleaseExecutor {
 
 /// Prepend `section` to the file at `path`, creating the file when absent.
 fn prepend_to_file(path: &Path, section: &str) -> Result<(), DomainError> {
-    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let existing = match std::fs::read_to_string(path) {
+        Ok(contents) => contents,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(DomainError::Io(e.to_string())),
+    };
     let combined = if existing.is_empty() {
         section.to_string()
     } else {
@@ -170,5 +174,24 @@ mod tests {
 
         assert!(dir.path().join("CHANGELOG.md").exists());
         assert!(repo.revparse_single("v1.1.0").is_err());
+    }
+
+    #[test]
+    fn release_prepends_before_existing_changelog() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = init_repo(dir.path());
+        commit_file(&repo, "seed.txt", "1", "chore: seed");
+
+        let changelog_path = dir.path().join("CHANGELOG.md");
+        std::fs::write(&changelog_path, "## [0.9.0]\n\n### Added\n- old thing\n").unwrap();
+
+        let executor = GitReleaseExecutor::new(dir.path().to_path_buf(), "v".into(), changelog_path.clone());
+        let options = ExecuteOptions::default();
+        executor.execute(&plan(), "## [1.1.0]\n\n### Added\n- new thing\n", options).unwrap();
+
+        let contents = std::fs::read_to_string(&changelog_path).unwrap();
+        let new_index = contents.find("## [1.1.0]").expect("new section missing");
+        let old_index = contents.find("## [0.9.0]").expect("old section missing");
+        assert!(new_index < old_index);
     }
 }
