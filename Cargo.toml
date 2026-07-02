@@ -1,0 +1,31 @@
+[package]
+name = "unduler"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.74"
+description = "An unopinionated release engine: next version number and changelog, driven by pluggable adapters."
+license = "MIT"
+
+[lib]
+name = "unduler"
+path = "src/lib.rs"
+
+[[bin]]
+name = "unduler"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+git2 = "0.19"
+semver = "1"
+tera = "1"
+regex = "1"
+thiserror = "1"
+anyhow = "1"
+
+[dev-dependencies]
+tempfile = "3"
+assert_cmd = "2"
+predicates = "3"
