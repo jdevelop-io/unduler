@@ -1,4 +1,4 @@
-## [{{ version }}]
+## [{{ version }}] - {{ now() | date(format="%Y-%m-%d") }}
 {% for group in groups %}
 ### {{ group.heading }}
 {% for entry in group.entries %}
